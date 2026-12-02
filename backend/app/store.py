@@ -34,6 +34,11 @@ class Store:
     def edit(self, module):
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
+            # 工作流台账（收入册、返检单）可能在首次写入时才建表行，先确保模块行存在。
+            db.execute(
+                "INSERT OR IGNORE INTO modules (name, records) VALUES (?, '[]')",
+                (module,),
+            )
             records = self.read(db, module)
             token = self.active.set((db, module, records))
             try:
@@ -42,6 +47,28 @@ class Store:
                     "UPDATE modules SET records=? WHERE name=?",
                     (json.dumps(records, ensure_ascii=False), module),
                 )
+            finally:
+                self.active.reset(token)
+
+    @contextmanager
+    def edit_modules(self, modules):
+        """单个写事务内同时改写多个模块（灯检记录 + 收入册 + 返检单联动）。"""
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            for module in modules:
+                db.execute(
+                    "INSERT OR IGNORE INTO modules (name, records) VALUES (?, '[]')",
+                    (module,),
+                )
+            state = {module: self.read(db, module) for module in modules}
+            token = self.active.set((db, "__multi__", state))
+            try:
+                yield db, state
+                for module, records in state.items():
+                    db.execute(
+                        "UPDATE modules SET records=? WHERE name=?",
+                        (json.dumps(records, ensure_ascii=False), module),
+                    )
             finally:
                 self.active.reset(token)
 
@@ -59,6 +86,8 @@ class Store:
         active = self.active.get()
         if active:
             db, current, records = active
+            if current == "__multi__":
+                return records[module]
             return records if module == current else self.read(db, module)
         with closing(self.connect()) as db:
             return self.read(db, module)

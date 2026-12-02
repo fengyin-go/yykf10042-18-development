@@ -6,6 +6,24 @@
         <p class="page-desc">{{ meta.desc }}</p>
       </div>
       <div class="page-actions">
+        <button
+          v-if="meta.key === 'light'"
+          class="btn primary"
+          data-testid="light-import-open"
+          type="button"
+          @click="openImport"
+        >
+          导入现场灯检表格
+        </button>
+        <button
+          v-if="meta.key === 'light_book'"
+          class="btn primary"
+          data-testid="book-process-all"
+          type="button"
+          @click="processAllBook"
+        >
+          按收入册办理合格/返检
+        </button>
         <button class="btn primary" data-testid="open-create" type="button" @click="openCreate">
           登记{{ meta.entity }}
         </button>
@@ -86,8 +104,90 @@
       </form>
     </div>
 
+    <div v-if="showImport" class="modal-backdrop" data-testid="light-import-modal">
+      <div class="modal modal-wide">
+        <h3>按航标导入现场灯检表格</h3>
+        <p class="modal-hint">
+          上传 CSV/TSV/JSON 表格，或直接粘贴表格内容。表头支持「航标编号、采样编号、光强读数、灯器型号、检测日期」等写法；
+          导入结果逐行注明原读数与航标所用型号，形成航标灯检验收入册。同一采样重复导入只保留一项有效验收。
+        </p>
+        <label class="create-field">
+          <span>表格文件（CSV / TSV / JSON）</span>
+          <input type="file" accept=".csv,.tsv,.txt,.json" data-testid="light-import-file" @change="onImportFileChange" />
+        </label>
+        <label class="create-field">
+          <span>或粘贴表格内容（首行为表头）</span>
+          <textarea
+            v-model="importText"
+            class="import-textarea"
+            rows="5"
+            data-testid="light-import-text"
+            placeholder="航标编号,采样编号,检测日期,光强读数,灯器型号&#10;B9,L22,2026-12-02,80,A&#10;B8,L23,2026-12-02,60,A"
+          ></textarea>
+        </label>
+        <label class="create-field">
+          <span>批次号（可选，留空自动生成）</span>
+          <input v-model="importBatch" data-testid="light-import-batch" placeholder="例如 BATCH-S11-LIGHT" />
+        </label>
+        <p v-if="importError" class="error-text" data-testid="light-import-error">{{ importError }}</p>
+
+        <div v-if="importResult" class="import-result" data-testid="light-import-result">
+          <h4>导入结果 · 收入册 {{ importResult.book_no }}</h4>
+          <p class="import-summary">{{ importResult.message }}</p>
+          <div class="table-scroll import-table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>采样编号</th>
+                  <th>航标编号</th>
+                  <th>原读数</th>
+                  <th>源文件型号</th>
+                  <th>航标所用型号</th>
+                  <th>型号核验</th>
+                  <th>结论建议</th>
+                  <th>导入处理</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="(item, index) in importResult.items"
+                  :key="index"
+                  :data-testid="`light-import-row-${item['采样编号'] ?? index}`"
+                >
+                  <td>{{ item['采样编号'] ?? '—' }}</td>
+                  <td>{{ item['航标编号'] ?? '—' }}</td>
+                  <td>{{ item['原读数'] ?? '—' }}</td>
+                  <td>{{ item['源文件型号'] ?? '—' }}</td>
+                  <td>{{ item['航标所用型号'] ?? '—' }}</td>
+                  <td>{{ item['型号核验'] ?? '—' }}</td>
+                  <td>{{ item['结论建议'] ?? '—' }}</td>
+                  <td>
+                    <span v-if="item.duplicate" class="tag tag-dup">重复·保留原验收</span>
+                    <span v-else-if="item.created" class="tag tag-new">新增有效验收</span>
+                    <span v-else class="tag tag-bad">未登记</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="page-actions import-links">
+            <RouterLink class="btn" to="/light_book" data-testid="goto-intake-book">查看灯检收入册</RouterLink>
+            <RouterLink class="btn primary" to="/recheck" data-testid="goto-recheck">打开关联航标的返检单</RouterLink>
+          </div>
+        </div>
+
+        <div class="page-actions">
+          <button class="btn" type="button" @click="showImport = false">关闭</button>
+          <button class="btn primary" data-testid="light-import-submit" type="button" :disabled="importing" @click="submitImport">
+            {{ importing ? '导入中…' : '导入并生成收入册' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
     <footer class="page-foot">
       <span>共 {{ total }} 条{{ meta.name }}记录</span>
+      <span v-if="noticeMessage" class="notice-text" data-testid="workbench-notice">{{ noticeMessage }}</span>
       <span v-if="errorMessage" class="error-text">{{ errorMessage }}</span>
     </footer>
   </section>
@@ -99,10 +199,13 @@ import { computed, onMounted, ref } from 'vue'
 import {
   createEntry,
   downloadEntries,
+  importLightTable,
   listEntries,
   moduleMeta,
+  processIntakeBook,
   runAction as applyAction,
 } from '@/api/backend-service'
+import type { LightImportResult } from '@/api/backend-service'
 import type { EntryRow } from '@/data/types'
 
 const props = defineProps<{ moduleKey: string }>()
@@ -110,11 +213,21 @@ const meta = moduleMeta(props.moduleKey)
 const rows = ref<EntryRow[]>([])
 const total = ref(0)
 const errorMessage = ref('')
+const noticeMessage = ref('')
 const filters = ref<Record<string, string>>({})
 const filterFields = meta.fields.slice(0, 3)
 const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
+
+// 灯光检测：按航标表格导入现场灯检
+const showImport = ref(false)
+const importing = ref(false)
+const importText = ref('')
+const importBatch = ref('')
+const importFile = ref<File | null>(null)
+const importResult = ref<LightImportResult | null>(null)
+const importError = ref('')
 const stats = computed(() => [
   { label: meta.metrics[0], value: total.value },
   { label: meta.metrics[1], value: rows.value.filter((row) => row.status === meta.statuses[1]).length },
@@ -167,12 +280,67 @@ async function submitCreate() {
 
 async function runAction(action: string, row: EntryRow) {
   errorMessage.value = ''
+  noticeMessage.value = ''
   try {
     const result = await applyAction(meta.key, Number(row.id), action)
     if (!result.ok) throw new Error(result.message)
+    noticeMessage.value = `${row['采样编号'] ?? row['登记编号'] ?? row.id}：${result.message}`
     await reload()
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '操作失败'
+  }
+}
+
+function openImport() {
+  importText.value = ''
+  importBatch.value = ''
+  importFile.value = null
+  importResult.value = null
+  importError.value = ''
+  showImport.value = true
+}
+
+function onImportFileChange(event: Event) {
+  const target = event.target as HTMLInputElement
+  importFile.value = target.files && target.files.length > 0 ? target.files[0] : null
+  importError.value = ''
+}
+
+async function submitImport() {
+  importError.value = ''
+  importing.value = true
+  try {
+    const form = new FormData()
+    const batch = importBatch.value.trim()
+    if (batch) form.append('batch_id', batch)
+    if (importFile.value) {
+      form.append('file', importFile.value, importFile.value.name)
+    } else if (importText.value.trim()) {
+      const blob = new Blob([importText.value], { type: 'text/csv;charset=utf-8' })
+      form.append('file', blob, '粘贴现场灯检表.csv')
+    } else {
+      throw new Error('请选择表格文件，或在文本框中粘贴表格内容')
+    }
+    const result = await importLightTable(form)
+    importResult.value = result
+    noticeMessage.value = result.message
+    await reload()
+  } catch (error) {
+    importError.value = error instanceof Error ? error.message : '导入失败'
+  } finally {
+    importing.value = false
+  }
+}
+
+async function processAllBook() {
+  errorMessage.value = ''
+  noticeMessage.value = ''
+  try {
+    const result = await processIntakeBook({})
+    noticeMessage.value = String(result.message ?? '收入册已办理')
+    await reload()
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : '收入册办理失败'
   }
 }
 

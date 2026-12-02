@@ -15,6 +15,8 @@ from app.services.weather import WeatherService
 from app.services.vessel import VesselService
 from app.services.notice import NoticeService
 from app.services.light import LightService
+from app.services.intake import IntakeBookService
+from app.services.recheck import RecheckService
 from app.services.power import PowerService
 from app.services.signal import SignalService
 from app.services.position import PositionService
@@ -37,6 +39,8 @@ SERVICES: dict[str, BaseModuleService] = {
     "vessel": VesselService(),
     "notice": NoticeService(),
     "light": LightService(),
+    "light_book": IntakeBookService(),
+    "recheck": RecheckService(),
     "power": PowerService(),
     "signal": SignalService(),
     "position": PositionService(),

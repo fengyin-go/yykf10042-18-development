@@ -251,3 +251,73 @@ h2 {
     max-height: 90dvh;
   }
 }
+
+/* ===== 灯检表格导入与收入册结果 ===== */
+.modal-wide {
+  width: min(1040px, 100%);
+}
+.modal-hint {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+  margin: 0 0 12px;
+}
+.create-field textarea.import-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #9eafa4;
+  border-radius: 6px;
+  padding: 8px;
+  font: 12px/1.6 "IBM Plex Mono", monospace;
+  resize: vertical;
+}
+.import-result {
+  margin: 14px 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #f6f9f4;
+}
+.import-result h4 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+.import-summary {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: #344e40;
+}
+.import-table-scroll {
+  max-height: 320px;
+}
+.import-links {
+  margin-top: 12px;
+}
+.import-links .btn {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+.tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.tag-new {
+  background: #dce9cc;
+  color: #163e32;
+}
+.tag-dup {
+  background: #e7eefc;
+  color: #1f4fa8;
+}
+.tag-bad {
+  background: #fde2de;
+  color: #b42318;
+}
+.notice-text {
+  color: #175849;
+  font-size: 13px;
+}
